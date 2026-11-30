@@ -1,10 +1,10 @@
 import type { SourceState } from "../db/schedule";
 import { QUEUE_IDS, type QueueSchedule } from "../schedule/model";
+import { DEFAULT_SOURCE, SOURCES, type SourceId } from "../schedule/sources";
 import { getKyivDates } from "../schedule/time";
 import type { ChangeNotice, ScheduleView } from "./changes";
 import type { ReminderNotice } from "./reminders";
 
-const SOURCE = "https://www.roe.vsei.ua/disconnections";
 const WARNING =
   "Не вдалося оновити графік; показано останні збережені дані. Інформація може бути застарілою.";
 const MAX_LENGTH = 4000;
@@ -79,6 +79,8 @@ export function renderSchedule(
   reminders: ReminderNotice[] = [],
   now = view.checkedAt,
 ): string[] {
+  const sourceId = view.sourceId ?? DEFAULT_SOURCE;
+  const region = SOURCES[sourceId];
   // Every chunk carries retained-date provenance, including chunks starting mid-day.
   const retainedDates = view.days.filter((day) => day.missing);
   const footer = [
@@ -89,7 +91,8 @@ export function renderSchedule(
       (day) =>
         `${dateTitle(day.date, now)}: Дата відсутня в останній відповіді джерела; збережені дані можуть бути застарілими.\n${checked(day.checkedAt ?? view.checkedAt)}`,
     ),
-    `Джерело: ${SOURCE}`,
+    ...(sourceId === DEFAULT_SOURCE ? [] : [`Регіон: ${region.region}`]),
+    `Джерело: ${region.url}`,
     ...(source.unavailable ? [WARNING] : []),
   ].join("\n");
   const records: string[] = [];
@@ -116,17 +119,25 @@ export function renderSchedule(
       );
     }
   }
-  for (const reminder of reminders) records.push(renderReminder(reminder, now));
+  for (const reminder of reminders)
+    records.push(renderReminder(reminder, now, sourceId));
   if (records.length === 0) records.push("Графік ще не опубліковано");
   return chunks(records, footer);
 }
-export function renderReminder(notice: ReminderNotice, now: number): string {
+export function renderReminder(
+  notice: ReminderNotice,
+  now: number,
+  sourceId: SourceId = DEFAULT_SOURCE,
+): string {
   return [
     `${dateTitle(notice.date, now)}\n🔔 До відключення ${Math.max(0, Math.ceil((notice.start - now) / 60000))} хвилин`,
     `Підчерги: ${notice.queueIds.join(", ")}`,
     `Початок: ${new Intl.DateTimeFormat("uk-UA", { timeZone: "Europe/Kyiv", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(notice.start)}, час Києва`,
     checked(notice.checkedAt),
-    `Джерело: ${SOURCE}`,
+    ...(sourceId === DEFAULT_SOURCE
+      ? []
+      : [`Регіон: ${SOURCES[sourceId].region}`]),
+    `Джерело: ${SOURCES[sourceId].url}`,
     ...(notice.stale
       ? [
           notice.missing

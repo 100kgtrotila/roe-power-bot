@@ -14,6 +14,7 @@ import { getScheduleView } from "../../src/notifications/changes";
 import { loadReminderReceipts } from "../../src/notifications/delivery";
 import { planReminders } from "../../src/notifications/reminders";
 import { QUEUE_IDS, type Selection } from "../../src/schedule/model";
+import { SOURCES, type SourceId } from "../../src/schedule/sources";
 import { runScheduled } from "../../src/scheduled";
 
 const initial = Date.UTC(2026, 9, 31, 10);
@@ -24,6 +25,7 @@ function setup() {
   let date = "31.10.2026";
   let allowed = "42";
   let offline = false;
+  let hoeOffline = false;
   let failSend = false;
   let onSend: (() => Promise<void>) | undefined;
   const messages: string[] = [];
@@ -49,8 +51,15 @@ function setup() {
       nodeFetch,
     ),
   });
-  const fetcher: typeof fetch = async () => {
+  const fetcher: typeof fetch = async (input) => {
     fetches++;
+    if (String(input) === SOURCES.hoe.url) {
+      if (hoeOffline) return new Response(null, { status: 503 });
+      return new Response(
+        `<div class="post"><p>${date} р. на Хмельниччині застосовані графіки погодинних відключень.</p><p>${QUEUE_IDS.map((queue) => `Підчерга ${queue} – 19:00-21:00.`).join("<br>")}</p><hr></div>`,
+        { headers: { "content-type": "text/html" } },
+      );
+    }
     if (offline) return new Response(null, { status: 503 });
     return new Response(
       `<div id="fetched-data-container"><table><tr><td>Підчерга</td>${Array.from({ length: 12 }, (_, i) => `<td>${Math.floor(i / 2) + 1}.${(i % 2) + 1}</td>`).join("")}</tr><tr><td>${date}</td><td>${cell}</td>${`<td>${otherCells}</td>`.repeat(11)}</tr></table></div>`,
@@ -72,6 +81,9 @@ function setup() {
     },
     offline: (value: boolean) => {
       offline = value;
+    },
+    hoeOffline: (value: boolean) => {
+      hoeOffline = value;
     },
     fail: (value: boolean) => {
       failSend = value;
@@ -96,11 +108,14 @@ async function subscriber(
   remindersEnabled = false,
   selection: Selection = "1.1",
   updatesEnabled = true,
+  sourceId: SourceId = "roe",
+  telegramId = "42",
 ) {
   await saveSubscriber(
     createDb(env.DB),
     {
-      telegramId: "42",
+      telegramId,
+      sourceId,
       selection,
       updatesEnabled,
       remindersEnabled,
@@ -110,6 +125,30 @@ async function subscriber(
     0,
   );
 }
+test("cron isolates provider failures and sends the selected region and queue", async () => {
+  await subscriber(false, "1.2");
+  await subscriber(false, "1.2", true, "hoe", "43");
+  const s = setup();
+  const db = createDb(env.DB);
+  s.allowed("42,43");
+  s.set("18:00-20:00");
+  s.hoeOffline(true);
+
+  await s.tick(360000);
+  expect(s.messages).toHaveLength(1);
+  expect(s.messages[0]).toContain("18:00–20:00");
+  expect((await loadSourceState(db, "roe")).unavailable).toBe(false);
+  expect((await loadSourceState(db, "hoe")).unavailable).toBe(true);
+
+  s.hoeOffline(false);
+  await s.tick();
+  expect(s.messages).toHaveLength(2);
+  expect(s.messages[1]).toContain("Хмельниччина");
+  expect(s.messages[1]).toContain("Підчерга 1.2");
+  expect(s.messages[1]).toContain("19:00–21:00");
+  expect(s.messages[1]).not.toContain("Підчерга 1.1");
+  expect((await loadSourceState(db, "hoe")).unavailable).toBe(false);
+});
 test("waiting, hours, unchanged, changed, clarification, restored hours, none survive restarts", async () => {
   await subscriber();
   const s = setup();
@@ -176,6 +215,7 @@ test("failed delivery is cancelled after user stops and revision changes", async
     createDb(env.DB),
     {
       telegramId: "42",
+      sourceId: "roe" as const,
       selection: "2.2",
       updatesEnabled: false,
       remindersEnabled: false,
@@ -297,6 +337,7 @@ test("missing today is retained with original provenance without false whole-sit
   );
   const freshSubscriber = {
     telegramId: "42",
+    sourceId: "roe" as const,
     selection: "1.1",
     updatesEnabled: true,
     remindersEnabled: true,

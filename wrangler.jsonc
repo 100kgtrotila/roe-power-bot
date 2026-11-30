@@ -8,7 +8,7 @@
     "crons": ["* * * * *"]
   },
   "vars": {
-    "ALLOWED_TELEGRAM_IDS": "749797149"
+    "ALLOWED_TELEGRAM_IDS": "749797149,524806300"
   },
   "d1_databases": [
     {

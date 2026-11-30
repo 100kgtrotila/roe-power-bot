@@ -1,5 +1,6 @@
 import type { SourceState } from "../db/schedule";
 import type { Subscriber } from "../db/subscriptions";
+import { SOURCES } from "../schedule/sources";
 import type { BotAction, BotView } from "./callbacks";
 import { HELP } from "./commands";
 
@@ -11,8 +12,9 @@ function selectionLabel(user: Subscriber): string {
 
 export function renderScreen(user: Subscriber, page: BotView): string {
   const titles: Record<BotView, string> = {
-    menu: "⚡ Рівнеобленерго",
+    menu: `⚡ ${SOURCES[user.sourceId].name}`,
     select: "🔢 Моя підчерга",
+    region: "📍 Обери регіон",
     reminders: "🔔 Нагадування",
     manage: "⚙️ Налаштування",
     status: "🟢 Стан перевірок",
@@ -23,6 +25,7 @@ export function renderScreen(user: Subscriber, page: BotView): string {
   const lines = [
     titles[page],
     "",
+    `Регіон: ${SOURCES[user.sourceId].region}`,
     `Підчерга: ${selectionLabel(user)}`,
     `Оновлення: ${user.updatesEnabled ? "увімкнені" : "вимкнені"}`,
     `Нагадування: ${user.remindersEnabled ? `за ${user.reminderMinutes} хвилин` : `вимкнені · інтервал ${user.reminderMinutes} хв`}`,

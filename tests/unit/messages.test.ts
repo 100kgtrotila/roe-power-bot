@@ -78,6 +78,7 @@ it("groups own intervals under one readable date and queue heading", () => {
 it("late graph carries countdown and receipts suppress separate reminder", () => {
   const user = {
     telegramId: "1",
+    sourceId: "roe" as const,
     selection: "all" as const,
     updatesEnabled: true,
     remindersEnabled: true,

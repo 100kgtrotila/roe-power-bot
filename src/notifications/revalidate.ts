@@ -15,16 +15,22 @@ export function revalidateDelivery(db: AppDb): RevalidateDelivery {
     if (row.type === "direct") return revalidateDirectDelivery(db, row, now);
     const original = row.payload.automaticView;
     const subscriber = await getSubscriber(db, row.telegramId);
-    const snapshot = await loadSnapshot(db);
     if (
       !original ||
       !subscriber?.selection ||
-      subscriber.revision !== row.revision ||
-      !snapshot
+      subscriber.revision !== row.revision
     )
       return null;
-    const source = await loadSourceState(db);
-    const view = getScheduleView(snapshot, subscriber.selection, now, source);
+    const snapshot = await loadSnapshot(db, subscriber.sourceId);
+    if (!snapshot) return null;
+    const source = await loadSourceState(db, subscriber.sourceId);
+    const view = getScheduleView(
+      snapshot,
+      subscriber.selection,
+      now,
+      source,
+      subscriber.sourceId,
+    );
     if (!sameView(view, original)) return null;
     // Already accepted parts cannot be rewritten with a different health claim.
     if (
@@ -68,7 +74,9 @@ export function revalidateDelivery(db: AppDb): RevalidateDelivery {
         ...row.payload,
         automaticView: view,
         automaticReminders: reminders,
-        parts: reminders.map((notice) => renderReminder(notice, now)),
+        parts: reminders.map((notice) =>
+          renderReminder(notice, now, subscriber.sourceId),
+        ),
       };
     if (
       !subscriber.updatesEnabled ||

@@ -7,6 +7,7 @@ import { queues } from "./notification-fixtures";
 
 const subscriber: Subscriber = {
   telegramId: "1",
+  sourceId: "roe" as const,
   selection: "all",
   updatesEnabled: true,
   remindersEnabled: true,

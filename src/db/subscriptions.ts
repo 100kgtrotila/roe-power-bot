@@ -1,9 +1,11 @@
 import { and, eq } from "drizzle-orm";
 import type { Selection } from "../schedule/model";
+import type { SourceId } from "../schedule/sources";
 import type { AppDb } from "./client";
 import { subscribers } from "./schema";
 export interface Subscriber {
   telegramId: string;
+  sourceId: SourceId;
   selection: Selection | null;
   updatesEnabled: boolean;
   remindersEnabled: boolean;

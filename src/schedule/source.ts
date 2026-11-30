@@ -5,10 +5,11 @@ import {
   loadSourceState,
   saveRefreshResult,
 } from "../db/schedule";
+import { parseHoeSchedule } from "./hoe-parser";
 import { parseSchedule, ScheduleParseError } from "./parser";
+import { DEFAULT_SOURCE, SOURCES, type SourceId, sourceLease } from "./sources";
 import { getKyivDates } from "./time";
 
-export const SOURCE_URL = "https://www.roe.vsei.ua/disconnections";
 const TIMEOUT_MS = 10000;
 const MAX_HTML_BYTES = 2 * 1024 * 1024;
 const INTERVAL_MS = 300000;
@@ -77,9 +78,11 @@ export async function refreshScheduleIfDue(
   db: AppDb,
   now: number,
   fetcher: typeof fetch,
+  sourceId: SourceId = DEFAULT_SOURCE,
 ): Promise<void> {
-  if ((await loadSourceState(db)).nextAttemptAt > now) return;
-  const token = await claimLease(db, "source-refresh", now, LEASE_MS);
+  if ((await loadSourceState(db, sourceId)).nextAttemptAt > now) return;
+  const resource = sourceLease(sourceId);
+  const token = await claimLease(db, resource, now, LEASE_MS);
   if (!token) return;
   const started = performance.now();
   const currentTime = () => now + Math.floor(performance.now() - started);
@@ -90,7 +93,7 @@ export async function refreshScheduleIfDue(
   const controller = new AbortController();
   let timeout: ReturnType<typeof setTimeout> | undefined;
   try {
-    const previous = await loadSourceState(db);
+    const previous = await loadSourceState(db, sourceId);
     if (previous.nextAttemptAt > now) return;
     // Race bounds injected fetchers and body streams even if they ignore abort.
     const timedOut = new Promise<never>((_resolve, reject) => {
@@ -102,7 +105,7 @@ export async function refreshScheduleIfDue(
     try {
       const snapshot = await Promise.race([
         (async () => {
-          const response = await fetcher(SOURCE_URL, {
+          const response = await fetcher(SOURCES[sourceId].url, {
             signal: controller.signal,
             headers: { Accept: "text/html" },
           });
@@ -120,13 +123,14 @@ export async function refreshScheduleIfDue(
           progress.stage = "body";
           const html = await readHtml(response, controller.signal);
           progress.stage = "parse";
-          return parseSchedule(html, currentTime());
+          const parse = sourceId === "hoe" ? parseHoeSchedule : parseSchedule;
+          return parse(html, currentTime());
         })(),
         timedOut,
       ]);
       progress.stage = "persist";
       const completedAt = currentTime();
-      const cached = await loadSnapshot(db);
+      const cached = await loadSnapshot(db, sourceId);
       const { today, tomorrow } = getKyivDates(completedAt);
       const retained = (cached?.days ?? []).filter(
         (day) =>
@@ -152,9 +156,11 @@ export async function refreshScheduleIfDue(
           unavailable: false,
         },
         snapshot,
+        sourceId,
       );
       if (saved)
         console.info("source_refresh_succeeded", {
+          sourceId,
           checkedAt: completedAt,
           publishedDates: snapshot.days.length - retained.length,
           retainedDates: retained.length,
@@ -166,16 +172,24 @@ export async function refreshScheduleIfDue(
         Math.min(INTERVAL_MS * 2 ** Math.min(failureCount - 1, 5), 3600000),
         retryDelay,
       );
-      const saved = await saveRefreshResult(db, token, completedAt, {
-        ...previous,
-        lastAttemptAt: now,
-        nextAttemptAt: completedAt + delay,
-        failureCount,
-        unavailable: true,
-      });
+      const saved = await saveRefreshResult(
+        db,
+        token,
+        completedAt,
+        {
+          ...previous,
+          lastAttemptAt: now,
+          nextAttemptAt: completedAt + delay,
+          failureCount,
+          unavailable: true,
+        },
+        undefined,
+        sourceId,
+      );
       // ScheduleParseError messages are fixed parser strings, never upstream text.
       if (saved)
         console.warn("source_refresh_failed", {
+          sourceId,
           stage: controller.signal.aborted ? "timeout" : progress.stage,
           httpStatus,
           ...(progress.stage === "parse" && error instanceof ScheduleParseError
@@ -188,6 +202,6 @@ export async function refreshScheduleIfDue(
   } finally {
     if (timeout !== undefined) clearTimeout(timeout);
     controller.abort();
-    await releaseLease(db, "source-refresh", token);
+    await releaseLease(db, resource, token);
   }
 }

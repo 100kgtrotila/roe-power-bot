@@ -12,10 +12,15 @@ import type {
   NotificationBaseline,
 } from "../notifications/model";
 import type { QueueId, ScheduleSnapshot, Selection } from "../schedule/model";
+import { DEFAULT_SOURCE, type SourceId } from "../schedule/sources";
 export const subscribers = sqliteTable(
   "subscribers",
   {
     telegramId: text("telegram_id").primaryKey(),
+    sourceId: text("source_id")
+      .$type<SourceId>()
+      .notNull()
+      .default(DEFAULT_SOURCE),
     selection: text("selection").$type<Selection>(),
     updatesEnabled: integer("updates_enabled", { mode: "boolean" }).notNull(),
     remindersEnabled: integer("reminders_enabled", {
@@ -36,28 +41,20 @@ export const subscribers = sqliteTable(
     index("subscribers_active").on(t.updatesEnabled, t.remindersEnabled),
   ],
 );
-export const scheduleSnapshots = sqliteTable(
-  "schedule_snapshots",
-  {
-    id: integer("id").primaryKey(),
-    snapshot: text("snapshot", { mode: "json" })
-      .$type<ScheduleSnapshot>()
-      .notNull(),
-  },
-  (t) => [check("snapshot_singleton", sql`${t.id} = 1`)],
-);
-export const sourceState = sqliteTable(
-  "source_state",
-  {
-    id: integer("id").primaryKey(),
-    lastAttemptAt: integer("last_attempt_at"),
-    lastSuccessAt: integer("last_success_at"),
-    nextAttemptAt: integer("next_attempt_at").notNull(),
-    failureCount: integer("failure_count").notNull(),
-    unavailable: integer("unavailable", { mode: "boolean" }).notNull(),
-  },
-  (t) => [check("source_singleton", sql`${t.id} = 1`)],
-);
+export const scheduleSnapshots = sqliteTable("schedule_snapshots", {
+  id: integer("id").primaryKey(),
+  snapshot: text("snapshot", { mode: "json" })
+    .$type<ScheduleSnapshot>()
+    .notNull(),
+});
+export const sourceState = sqliteTable("source_state", {
+  id: integer("id").primaryKey(),
+  lastAttemptAt: integer("last_attempt_at"),
+  lastSuccessAt: integer("last_success_at"),
+  nextAttemptAt: integer("next_attempt_at").notNull(),
+  failureCount: integer("failure_count").notNull(),
+  unavailable: integer("unavailable", { mode: "boolean" }).notNull(),
+});
 export const operations = sqliteTable(
   "operations",
   {

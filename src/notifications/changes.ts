@@ -6,9 +6,11 @@ import {
   type ScheduleSnapshot,
   type Selection,
 } from "../schedule/model";
+import { DEFAULT_SOURCE, type SourceId } from "../schedule/sources";
 import { getKyivDates } from "../schedule/time";
 import type { NotificationBaseline } from "./model";
 export interface ScheduleView {
+  sourceId?: SourceId;
   selection: Selection;
   days: {
     date: string;
@@ -36,9 +38,11 @@ export function getScheduleView(
   selection: Selection,
   now: number,
   source?: SourceState,
+  sourceId: SourceId = DEFAULT_SOURCE,
 ): ScheduleView {
   const { today, tomorrow } = getKyivDates(now);
   return {
+    sourceId,
     selection,
     checkedAt: snapshot.checkedAt,
     sourceUnavailable: source?.unavailable ?? false,
@@ -66,6 +70,7 @@ export function sameView(a: ScheduleView, b: ScheduleView): boolean {
   const semantics = (view: ScheduleView) =>
     view.days.map((day) => ({ date: day.date, queues: day.queues }));
   return (
+    (a.sourceId ?? DEFAULT_SOURCE) === (b.sourceId ?? DEFAULT_SOURCE) &&
     a.selection === b.selection &&
     JSON.stringify(semantics(a)) === JSON.stringify(semantics(b))
   );

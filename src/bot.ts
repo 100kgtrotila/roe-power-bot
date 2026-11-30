@@ -17,6 +17,7 @@ import { deliverDue, loadReminderReceipts } from "./notifications/delivery";
 import { renderSchedule } from "./notifications/messages";
 import type { DeliveryPayload } from "./notifications/model";
 import { planReminders } from "./notifications/reminders";
+import { DEFAULT_SOURCE } from "./schedule/sources";
 
 export interface BotServices {
   db: AppDb;
@@ -67,6 +68,7 @@ export function createBot(
         ? { ...old }
         : {
             telegramId: id,
+            sourceId: DEFAULT_SOURCE,
             selection: null,
             updatesEnabled: true,
             remindersEnabled: false,
@@ -75,7 +77,9 @@ export function createBot(
           };
       let page = action.kind === "view" ? action.view : "menu";
       let graph = page === "schedule" || page === "all";
+      if (action.kind === "browseRegion") page = "select";
       if (action.kind === "select") {
+        user.sourceId = action.sourceId ?? DEFAULT_SOURCE;
         user.selection = action.selection;
         graph = true;
       }
@@ -98,20 +102,26 @@ export function createBot(
         user.remindersEnabled = false;
         page = "manage";
       }
+      const selectionChanged =
+        old?.selection !== user.selection || old?.sourceId !== user.sourceId;
       const mutated =
         old &&
-        (user.selection !== old.selection ||
+        (selectionChanged ||
           user.updatesEnabled !== old.updatesEnabled ||
           user.remindersEnabled !== old.remindersEnabled ||
           user.reminderMinutes !== old.reminderMinutes);
       if (mutated && old) user.revision = old.revision + 1;
+      const screenUser =
+        action.kind === "browseRegion" && action.sourceId !== user.sourceId
+          ? { ...user, sourceId: action.sourceId, selection: null }
+          : user;
       const payload: DeliveryPayload = {
-        parts: [renderScreen(user, page)],
-        replyMarkup: keyboard(user, page),
+        parts: [renderScreen(screenUser, page)],
+        replyMarkup: keyboard(screenUser, page),
       };
       if (page === "status")
         payload.parts = [
-          `${renderScreen(user, page)}\n\n${renderSourceStatus(await loadSourceState(db), now)}`,
+          `${renderScreen(user, page)}\n\n${renderSourceStatus(await loadSourceState(db, user.sourceId), now)}`,
         ];
       if (graph) {
         const selection = page === "all" ? "all" : user.selection;
@@ -119,14 +129,20 @@ export function createBot(
           payload.parts = ["Оберіть підчергу для перегляду свого графіка."];
           payload.replyMarkup = keyboard(user, "select");
         } else {
-          const snapshot = await loadSnapshot(db);
-          const source = await loadSourceState(db);
+          const snapshot = await loadSnapshot(db, user.sourceId);
+          const source = await loadSourceState(db, user.sourceId);
           if (!snapshot)
             payload.parts = [
               "Немає збережених даних графіка. Зараз неможливо перевірити публікацію. Спробуйте пізніше.",
             ];
           else {
-            const view = getScheduleView(snapshot, selection, now, source);
+            const view = getScheduleView(
+              snapshot,
+              selection,
+              now,
+              source,
+              user.sourceId,
+            );
             const reminders =
               page === "all"
                 ? []
@@ -134,9 +150,7 @@ export function createBot(
                     user,
                     view,
                     now,
-                    old?.selection !== user.selection
-                      ? []
-                      : await loadReminderReceipts(db, id),
+                    selectionChanged ? [] : await loadReminderReceipts(db, id),
                   );
             payload.directView = view;
             payload.directReminders = reminders;
@@ -188,10 +202,11 @@ export function createBot(
       statements.push(
         db.$client
           .prepare(
-            `INSERT INTO subscribers (telegram_id,selection,updates_enabled,reminders_enabled,reminder_minutes,revision) SELECT ?,?,?,?,?,? WHERE ${committedGuard} ON CONFLICT(telegram_id) DO UPDATE SET selection=excluded.selection,updates_enabled=excluded.updates_enabled,reminders_enabled=excluded.reminders_enabled,reminder_minutes=excluded.reminder_minutes,revision=excluded.revision`,
+            `INSERT INTO subscribers (telegram_id,source_id,selection,updates_enabled,reminders_enabled,reminder_minutes,revision) SELECT ?,?,?,?,?,?,? WHERE ${committedGuard} ON CONFLICT(telegram_id) DO UPDATE SET source_id=excluded.source_id,selection=excluded.selection,updates_enabled=excluded.updates_enabled,reminders_enabled=excluded.reminders_enabled,reminder_minutes=excluded.reminder_minutes,revision=excluded.revision`,
           )
           .bind(
             id,
+            user.sourceId,
             user.selection,
             Number(user.updatesEnabled),
             Number(user.remindersEnabled),
@@ -200,7 +215,7 @@ export function createBot(
             ...ownership,
           ),
       );
-      if (old && old.selection !== user.selection) {
+      if (old && selectionChanged) {
         statements.push(
           db.$client
             .prepare(
@@ -253,6 +268,7 @@ export function createBot(
     ["schedule", "schedule"],
     ["all", "all"],
     ["queue", "select"],
+    ["region", "region"],
     ["reminders", "reminders"],
     ["stop", "manage"],
     ["help", "help"],

@@ -4,6 +4,7 @@ import { getScheduleView, sameView } from "../notifications/changes";
 import type { QueuedDelivery } from "../notifications/delivery";
 import { renderSchedule } from "../notifications/messages";
 import type { DeliveryPayload } from "../notifications/model";
+import { DEFAULT_SOURCE } from "../schedule/sources";
 import { withConfirmation } from "./screens";
 /** Keep the original display semantics; only regenerate time and source-health text. */
 export async function revalidateDirectDelivery(
@@ -13,10 +14,17 @@ export async function revalidateDirectDelivery(
 ): Promise<DeliveryPayload | null> {
   const original = delivery.payload.directView;
   if (!original) return delivery.payload;
-  const snapshot = await loadSnapshot(db);
+  const sourceId = original.sourceId ?? DEFAULT_SOURCE;
+  const snapshot = await loadSnapshot(db, sourceId);
   if (!snapshot) return null;
-  const source = await loadSourceState(db);
-  const view = getScheduleView(snapshot, original.selection, now, source);
+  const source = await loadSourceState(db, sourceId);
+  const view = getScheduleView(
+    snapshot,
+    original.selection,
+    now,
+    source,
+    sourceId,
+  );
   if (!sameView(view, original)) return null;
   const reminders = (delivery.payload.directReminders ?? []).map((notice) => ({
     ...notice,

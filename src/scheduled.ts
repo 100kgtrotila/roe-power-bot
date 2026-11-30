@@ -18,6 +18,7 @@ import type { DeliveryPayload } from "./notifications/model";
 import { planReminders } from "./notifications/reminders";
 import { revalidateDelivery } from "./notifications/revalidate";
 import { refreshScheduleIfDue } from "./schedule/source";
+import { DEFAULT_SOURCE } from "./schedule/sources";
 import { getKyivDates, getOutageStart } from "./schedule/time";
 
 interface SchedulerOptions {
@@ -45,7 +46,17 @@ export async function runScheduled(
   const guard =
     "EXISTS (SELECT 1 FROM leases WHERE resource='scheduler' AND claim_token=? AND expiry>?)";
   try {
-    await refreshScheduleIfDue(db, clock(), options.fetcher ?? fetch);
+    const regions = await db
+      .selectDistinct({ sourceId: subscribers.sourceId })
+      .from(subscribers);
+    const sources = regions.length
+      ? regions.map(({ sourceId }) => sourceId)
+      : [DEFAULT_SOURCE];
+    await Promise.all(
+      sources.map((sourceId) =>
+        refreshScheduleIfDue(db, clock(), options.fetcher ?? fetch, sourceId),
+      ),
+    );
     const cursor = (await db.select().from(schedulerState).get())?.cursor ?? "";
     let page = await db
       .select()
@@ -63,14 +74,15 @@ export async function runScheduled(
       if (!(await valid())) return;
       const now = clock();
       if (subscriber.selection && allowed.has(subscriber.telegramId)) {
-        const snapshot = await loadSnapshot(db);
+        const snapshot = await loadSnapshot(db, subscriber.sourceId);
         if (snapshot) {
-          const source = await loadSourceState(db);
+          const source = await loadSourceState(db, subscriber.sourceId);
           const view = getScheduleView(
             snapshot,
             subscriber.selection,
             now,
             source,
+            subscriber.sourceId,
           );
           const receipts = await loadReminderReceipts(
             db,
@@ -228,7 +240,7 @@ export async function runScheduled(
                 {
                   automaticView: view,
                   automaticReminders: [notice],
-                  parts: [renderReminder(notice, now)],
+                  parts: [renderReminder(notice, now, subscriber.sourceId)],
                   receipts: notice.receipts,
                 },
                 notice.start,

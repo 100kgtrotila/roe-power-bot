@@ -19,6 +19,7 @@ async function setup() {
     db,
     {
       telegramId: "123",
+      sourceId: "roe" as const,
       selection: "1.1",
       updatesEnabled: true,
       remindersEnabled: true,

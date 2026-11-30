@@ -1,6 +1,7 @@
 import { InlineKeyboard, Keyboard } from "grammy";
 import type { Subscriber } from "../db/subscriptions";
 import { QUEUE_IDS } from "../schedule/model";
+import { DEFAULT_SOURCE, SOURCES } from "../schedule/sources";
 import type { BotView } from "./callbacks";
 
 export const MENU_ACTIONS = {
@@ -36,15 +37,30 @@ export function keyboard(
   const button = (label: string, action: string) =>
     kb.text(label, `${id}:${action}`);
   if (page === "select") {
+    button("📍 Обрати регіон", "view:region");
+    kb.row();
+    const prefix =
+      user.sourceId === DEFAULT_SOURCE ? "select" : `select:${user.sourceId}`;
     for (const queue of QUEUE_IDS) {
       button(
         `${user.selection === queue ? "✓ " : ""}${queue}`,
-        `select:${queue}`,
+        `${prefix}:${queue}`,
       );
       if (queue === "2.2" || queue === "4.2" || queue === "6.2") kb.row();
     }
-    button(`${user.selection === "all" ? "✓ " : ""}Усі підчерги`, "select:all");
+    button(
+      `${user.selection === "all" ? "✓ " : ""}Усі підчерги`,
+      `${prefix}:all`,
+    );
     kb.row();
+  } else if (page === "region") {
+    for (const [sourceId, source] of Object.entries(SOURCES)) {
+      button(
+        `${user.sourceId === sourceId ? "✓ " : ""}${source.region}`,
+        `region:${sourceId}`,
+      );
+      kb.row();
+    }
   } else if (page === "reminders") {
     for (const n of [15, 30, 60])
       button(

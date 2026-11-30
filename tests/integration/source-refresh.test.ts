@@ -91,6 +91,7 @@ test("20 subscribers and concurrent refresh share one fetch and persist cadence"
       db,
       {
         telegramId: String(i),
+        sourceId: "roe" as const,
         selection: "1.1",
         updatesEnabled: true,
         remindersEnabled: false,

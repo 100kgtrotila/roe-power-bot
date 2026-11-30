@@ -21,6 +21,10 @@ function fail(message: string): never {
 function parseCell(text: string): QueueSchedule {
   if (text === "") return { status: "none" };
   if (text === "Очікується") return { status: "pending" };
+  return { status: "scheduled", intervals: parseOutageIntervals(text) };
+}
+
+export function parseOutageIntervals(text: string): OutageInterval[] {
   const intervals: OutageInterval[] = [];
   const expression = /(\d{2}):(\d{2})\s*[-–—]\s*(\d{2}):(\d{2})/g;
   const completeIntervals =
@@ -52,7 +56,7 @@ function parseCell(text: string): QueueSchedule {
     if (previous && current && previous.endMinute > current.startMinute)
       fail("Overlapping intervals");
   }
-  return { status: "scheduled", intervals };
+  return intervals;
 }
 
 function queueHeaders(texts: string[]): QueueId[] | undefined {

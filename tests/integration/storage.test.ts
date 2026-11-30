@@ -13,6 +13,7 @@ test("persists subscriptions and rejects stale revisions", async () => {
   const db = createDb(env.DB);
   const subscriber = {
     telegramId: "123",
+    sourceId: "roe" as const,
     selection: "1.1",
     updatesEnabled: true,
     remindersEnabled: false,
@@ -128,6 +129,7 @@ test("typed delivery metadata persists and D1 batch rolls back partial writes", 
     db,
     {
       telegramId: "456",
+      sourceId: "roe" as const,
       selection: "1.1",
       updatesEnabled: true,
       remindersEnabled: true,

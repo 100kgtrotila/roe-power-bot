@@ -4,7 +4,9 @@ import nodeFetch from "node-fetch";
 import { expect, test } from "vitest";
 import { createBot } from "../../src/bot";
 import { createDb } from "../../src/db/client";
+import { saveSnapshot as saveRegionalSnapshot } from "../../src/db/schedule";
 import { getSubscriber } from "../../src/db/subscriptions";
+import { queues } from "../unit/notification-fixtures";
 
 const now = Date.UTC(2026, 9, 31, 10);
 function setup() {
@@ -121,6 +123,50 @@ test("private allowlisted onboarding is durable and duplicate updates are silent
     updatesEnabled: true,
     remindersEnabled: false,
     reminderMinutes: 15,
+  });
+});
+
+test("region and queue are selected together and all shows only the active region", async () => {
+  const s = setup();
+  const snapshot = (start: number) => {
+    return {
+      checkedAt: now,
+      days: [
+        {
+          date: "2026-10-31",
+          queues: queues({
+            status: "scheduled",
+            intervals: [{ startMinute: start, endMinute: start + 60 }],
+          }),
+        },
+      ],
+    };
+  };
+  await saveRegionalSnapshot(s.db, snapshot(600), "roe");
+  await saveRegionalSnapshot(s.db, snapshot(720), "hoe");
+  await s.callback("42:select:1.2", 1);
+  await s.command("/region", 5);
+  expect(JSON.stringify(s.calls.at(-1)?.body.reply_markup)).toContain(
+    "42:region:hoe",
+  );
+  await s.callback("42:region:hoe", 2);
+  expect(await getSubscriber(s.db, "42")).toMatchObject({
+    sourceId: "roe",
+    selection: "1.2",
+  });
+  expect(JSON.stringify(s.calls.at(-1)?.body.reply_markup)).toContain(
+    "42:select:hoe:1.2",
+  );
+  await s.callback("42:select:hoe:1.2", 3);
+  expect(String(s.calls.at(-1)?.body.text)).toContain("12:00–13:00");
+  expect(String(s.calls.at(-1)?.body.text)).toContain("Хмельниччина");
+  await s.command("/all", 4);
+  expect(String(s.calls.at(-1)?.body.text)).toContain("Підчерга 6.2");
+  expect(String(s.calls.at(-1)?.body.text)).not.toContain("10:00–11:00");
+  expect(await getSubscriber(s.db, "42")).toMatchObject({
+    sourceId: "hoe",
+    selection: "1.2",
+    revision: 2,
   });
 });
 
